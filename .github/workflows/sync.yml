@@ -1,0 +1,32 @@
+name: Upstream Sync
+
+on:
+  schedule:
+    # Tự động kiểm tra và đồng bộ vào 00:00 (giờ UTC) mỗi ngày
+    - cron: '0 0 * * *'
+  # Cho phép bạn bấm nút chạy đồng bộ thủ công bất cứ lúc nào
+  workflow_dispatch:
+
+jobs:
+  sync_latest_from_upstream:
+    name: Sync latest commits from upstream repo
+    runs-on: ubuntu-latest
+    if: ${{ github.event.repository.fork }}
+
+    steps:
+      - name: Checkout target repo
+        uses: actions/checkout@v4
+        with:
+          # Nhánh mặc định của repo gốc hiện tại là staging
+          ref: staging
+          persist-credentials: false
+
+      - name: Sync upstream changes
+        id: sync
+        uses: aormsby/Fork-Sync-With-Upstream-action@v3.4.1
+        with:
+          upstream_sync_repo: mihonder/AutoCAD-CS
+          upstream_sync_branch: staging
+          target_sync_branch: staging
+          target_repo_token: ${{ secrets.GITHUB_TOKEN }}
+          test_mode: false
