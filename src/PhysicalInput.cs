@@ -4,27 +4,54 @@ namespace CadDustLab;
 // never produce game actions. Sampling and consuming synchronize on a short lock.
 internal sealed class PhysicalInput
 {
-    internal static readonly int[] Keys=new[]{0x75,27,0x42,0x48,0x4d,KeyActions.LanguageKey,1,2,9,16,17,18,32,0x57,0x41,0x53,0x44,0x52,0x47,0x45,0x74,0xbc,0xbe,0x5b,0x5c}
+    internal static readonly int[] Keys=new[]{0x75,27,0x42,0x48,0x4d,KeyActions.LanguageKey,1,2,8,9,13,16,17,18,32,0x57,0x41,0x53,0x44,0x52,0x47,0x45,0x74,0xbc,0xbe,0x5b,0x5c}
         .Concat(Enumerable.Range(0x30,10)).Concat(Enumerable.Range(0x60,10)).ToArray();
     private readonly object gate=new();
     private readonly bool[] down=new bool[256],blocked=new bool[256];
     private readonly double[] taps=Enumerable.Repeat(double.NegativeInfinity,256).ToArray();
     private readonly KeyActions actions=new();
-    private bool active;
+    private bool active,focusReady;
     private double escapeAt,lastSample;
     internal long Samples {get;private set;}
     internal double MaxSampleGapMs {get;private set;}
     internal int MovementPresses {get;private set;}
     internal int ScorePresses {get;private set;}
     internal readonly record struct Snapshot(bool[] Held,int[] Actions,bool FireTap,bool AimTap,bool JumpTap,double EscapeHeldMs,double AgeMs);
-    internal void Capture(bool enabled)
+    internal bool FocusReady {get{lock(gate)return focusReady;}}
+    internal void LoseFocus()
     {
-        lock(gate){active=enabled;actions.Clear();foreach(int key in Keys){blocked[key]=down[key];taps[key]=double.NegativeInfinity;}}
+        lock(gate)
+        {
+            focusReady=false;active=false;actions.Clear();escapeAt=0;
+            foreach(int key in Keys){down[key]=blocked[key]=false;taps[key]=double.NegativeInfinity;}
+        }
+    }
+    internal void GainFocus(bool[] physical,double now)
+    {
+        lock(gate)
+        {
+            active=false;actions.Clear();escapeAt=0;lastSample=now;
+            foreach(int key in Keys){down[key]=blocked[key]=physical[key];taps[key]=double.NegativeInfinity;}
+            // Publish readiness only after the current physical state is installed.
+            // Capture and priming share this lock, so a late prime cannot disable
+            // a newly captured session after it was reported as ready.
+            focusReady=true;
+        }
+    }
+    internal bool Capture(bool enabled)
+    {
+        lock(gate)
+        {
+            if(enabled&&!focusReady)return false;
+            active=enabled;actions.Clear();foreach(int key in Keys){blocked[key]=down[key];taps[key]=double.NegativeInfinity;}
+            return active;
+        }
     }
     internal void Sample(bool[] physical,double now)
     {
         lock(gate)
         {
+            if(!focusReady)return;
             if(lastSample!=0)MaxSampleGapMs=Math.Max(MaxSampleGapMs,now-lastSample);lastSample=now;Samples++;
             foreach(int key in Keys)
             {

@@ -33,7 +33,7 @@ static class RoundChecks
     }
     public static void Run()
     {
-        var scene=new Scene(File.ReadAllText("../../assets/scene.json"),true);var player=new Player(scene);
+        var scene=new Scene(File.ReadAllText("../../assets/scene.json"));var player=new Player(scene);
         foreach(var hint in scene.TerroristSpawns.Take(3).Concat(scene.CounterSpawns.Take(2)).Concat(new[]{scene.Position(0)}))
         {
             player.Place(scene,hint);var initial=player.Eye;
@@ -47,7 +47,7 @@ static class RoundChecks
         Check((player.Eye-game.Bots[5].Eye).Length>25,"Player shares teammate spawn");
         foreach(var b in game.Bots)b.NextShot=1e9;
         Advance(game,player,3.1);Check(game.CanFight,"Freeze never ended");
-        game.Handle(0x48);Check(game.Menu==6,"H did not open difficulty");Save("difficulty",scene,player,game);game.Handle(0x34);Check(game.Difficulty==3&&!game.MenuOpen,"Difficulty selection failed");
+        game.Handle(0x48);game.Handle(0x31);Check(game.Menu==Combat.DifficultyMenu,"H/1 did not open difficulty");Save("difficulty",scene,player,game);game.Handle(0x34);Check(game.Difficulty==3&&game.Menu==Combat.SettingsMenu,"Difficulty selection failed");game.CloseMenu();
         Check(Combat.BotSkills[3].Reaction<Combat.BotSkills[1].Reaction&&Combat.BotSkills[3].Accuracy>Combat.BotSkills[1].Accuracy,"Difficulty does not improve reactions/aim");
         game.Buy(Combat.Catalog.First(w=>w.Id=="ak47"));game.BuyAmmo(true);game.Fire(player.Camera);int ammo=game.Ammo,spare=game.Reserve;
         Check(game.DropCurrent()&&!game.Owns("ak47")&&game.Weapon.Id=="glock","G did not free primary slot");
@@ -68,7 +68,7 @@ static class RoundChecks
         actions.Wheel(-60);game.Step(.02,player,new(Actions:actions.Drain()));Check(game.Weapon.Id=="glock","Wheel did not select pistol");
         actions.Wheel(-240);game.Step(.02,player,new(Actions:actions.Drain()));Check(game.Weapon.Id=="ak47","Wheel did not wrap through knife");
         actions.Wheel(120);game.Step(.02,player,new(Actions:actions.Drain()));Check(game.Weapon.Id=="knife","Reverse wheel failed");
-        game.SelectSlot(4);Check(game.Weapon.Id=="knife"&&game.Snapshot().Notice.Contains("Гранат"),"Empty grenade slot silent/changed weapon");
+        game.SelectSlot(4);Check(game.Weapon.Id=="knife"&&game.Snapshot().Notice.Contains("grenades"),"Empty grenade slot silent/changed weapon");
         game.SelectSlot(1);
         game.DropCurrent();Advance(game,player,1.3);var simultaneous=game.Drops.Single();
         player.Place(scene,simultaneous.Position+new V(0,0,64));
@@ -90,7 +90,7 @@ static class RoundChecks
         int beforeRound=game.RoundNumber;Advance(game,player,1.3,new(Jump:true){SpaceHeld=true});Check(!game.Dead&&game.RoundNumber==beforeRound+1&&game.Bots.All(b=>b.Alive)&&game.Drops.Count==0,"Held Space did not restart everyone/clear drops");
         foreach(var b in game.Bots)b.NextShot=1e9;
         Advance(game,player,3.1);foreach(var b in game.Bots.Where(b=>b.Enemy)){b.Health=0;b.DeadAt=game.Time;}
-        game.Step(.02,player,new());Check(game.RoundResult=="ПОБЕДА T"&&game.TWins==1,"Elimination did not finish round");Save("win",scene,player,game);
+        game.Step(.02,player,new());Check(game.RoundResult=="TERRORISTS WIN"&&game.TWins==1,"Elimination did not finish round");Save("win",scene,player,game);
         Advance(game,player,5.1);Check(game.RoundNumber==beforeRound+2&&game.Bots.All(b=>b.Alive),"Next round did not respawn all bots");
         // No corpse resurrection even after the old 10-second respawn delay.
         foreach(var b in game.Bots)b.NextShot=1e9;

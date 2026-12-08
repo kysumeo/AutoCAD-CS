@@ -6,6 +6,9 @@ public static class ActorSlides
 {
     private sealed record Part(V[] Points,int Color,int Kind);
     private static readonly Lazy<Dictionary<string,Dictionary<string,Part[][]>>> data=new(Load);
+    private static (double Left,double Bottom,double Right,double Top) bounds;
+    public static (double Left,double Bottom,double Right,double Top) Bounds {get {WarmUp();return bounds;}}
+    public static void WarmUp()=>_ = data.Value;
     public static int FrameCount=>data.Value.Values.Sum(states=>states.Values.Sum(angles=>angles.Length));
     private static Dictionary<string,Dictionary<string,Part[][]>> Load()
     {
@@ -30,9 +33,12 @@ public static class ActorSlides
                     }
                     foreach(var path in frame.GetProperty("paths").EnumerateArray())
                     {
+                        // Keep silhouette/detail contours, but never load the diagonal body hatch.
+                        // This applies to monochrome and team-colour modes alike.
+                        int kind=path.GetProperty("kind").GetInt32();if(kind>1)continue;
                         var points=path.GetProperty("points").EnumerateArray().Select(p=>P(p[0].GetDouble(),p[1].GetDouble())).ToArray();
                         bool closed=path.GetProperty("closed").GetBoolean();double width=path.GetProperty("width").GetDouble()/scale;
-                        int color=path.GetProperty("color").GetInt32(),kind=path.GetProperty("kind").GetInt32();
+                        int color=path.GetProperty("color").GetInt32();
                         for(int i=0;i<points.Length-(closed?0:1);i++)
                         {
                             var a=points[i];var b=points[(i+1)%points.Length];var d=b-a;if(d.Length<.01)continue;
@@ -45,18 +51,29 @@ public static class ActorSlides
             }
             result[team.Name]=states;
         }
+        double left=0,bottom=0,right=0,top=0;
+        foreach(var point in result.Values.SelectMany(s=>s.Values).SelectMany(a=>a).SelectMany(a=>a).SelectMany(p=>p.Points))
+        {left=Math.Min(left,point.X);right=Math.Max(right,point.X);bottom=Math.Min(bottom,point.Y);top=Math.Max(top,point.Y);}
+        // Bounds cover all directions, weapons and death poses, with an edge margin.
+        bounds=(left-4,bottom-4,right+4,top+4);
         return result;
     }
     public static string State(ActorView actor)=>actor.Fall>0?"fall"+Math.Min(2,(int)(actor.Fall*3)):actor.Speed>8?(actor.Speed>150?"run":"walk")+((int)(actor.WalkPhase*4)%4):"idle";
-    public static IEnumerable<Patch> Draw(ActorView actor,V eye,V right)
+    public static IEnumerable<Patch> Draw(ActorView actor,V eye,V right,int? outlineColor=null,GeometryScratch? scratch=null)
     {
         var delta=eye-actor.Eye;double angle=Math.Atan2(delta.Y,delta.X)+actor.Heading-Math.PI/2;
         int direction=((int)Math.Round(angle/(Math.PI/4))%8+8)%8;
         var parts=data.Value[actor.IsCt?"ct":"t"][State(actor)][direction];var foot=actor.Eye-new V(0,0,64);
+        bool distant=delta.Dot(delta)>1000000;
         foreach(var part in parts)
         {
-            if(delta.Length>1000&&part.Kind>0)continue;
-            yield return new(part.Points.Select(p=>foot+right*p.X+new V(0,0,p.Y)).ToArray(),part.Color,FaceId:-100-actor.Id);
+            if(distant&&part.Kind>0)continue;
+            // Kind -1 is the black occlusion mask, not a coloured body fill.
+            // Only the existing contour/detail strokes receive the team colour.
+            int color=part.Kind<0?part.Color:outlineColor??part.Color;
+            var points=scratch?.Vertices(part.Points.Length)??new V[part.Points.Length];
+            for(int i=0;i<points.Length;i++){var p=part.Points[i];points[i]=foot+right*p.X+new V(0,0,p.Y);}
+            yield return new(points,color,FaceId:-100-actor.Id);
         }
     }
 }

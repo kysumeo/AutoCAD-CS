@@ -9,12 +9,14 @@ namespace CadDustLab;
 
 public sealed class HostCompatibility:IExtensionApplication
 {
+    internal static string? ChineseFont=>new[]{"arialuni.ttf","msyh.ttc","simsun.ttc"}
+        .Select(name=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),name)).FirstOrDefault(File.Exists);
     internal static string LogDirectory
     {
         get
         {
-            string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CS16","logs","v1.1.0",Major.ToString());
-            Directory.CreateDirectory(path);return path;
+            string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CS16","logs","v1.2.1",Major.ToString());
+            return path; // Directory creation belongs to the protected background writer.
         }
     }
 #if ACAD2020
@@ -24,7 +26,7 @@ public sealed class HostCompatibility:IExtensionApplication
     public const string Family="2021-2024 / .NET Framework 4.8";
     private const int Major=24,MinorMin=0,MinorMax=3;
 #elif ACAD2025
-    public const string Family="2025-2026 / .NET 8";
+    public const string Family="2025-2026 / .NET 8 or .NET 10 host";
     private const int Major=25,MinorMin=0,MinorMax=1;
 #elif ACAD2027
     public const string Family="2027 / .NET 10";
@@ -32,7 +34,12 @@ public sealed class HostCompatibility:IExtensionApplication
 #else
 #error Choose an AutoCAD target framework.
 #endif
-    public void Initialize()=>Acad.DocumentManager.MdiActiveDocument?.Editor.WriteMessage("\nCS 1.6 v1.1.0: "+Family+". Command: CS16.\n");
+    public void Initialize()
+    {
+        var editor=Acad.DocumentManager.MdiActiveDocument?.Editor;
+        editor?.WriteMessage("\nCS 1.6 v1.2.1: "+Family+". Command: CS16.\n");
+        if(ChineseFont is null)editor?.WriteMessage("\nCS16: Chinese text requires Arial Unicode MS, Microsoft YaHei or SimSun. Install a supported Chinese font before selecting L / 3; see README.txt.\n");
+    }
     public void Terminate(){ } // Walk releases native state in AutoCAD.BeginQuit.
     internal static bool Check()
     {

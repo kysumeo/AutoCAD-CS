@@ -1,16 +1,16 @@
 namespace CadDustLab;
 
 public sealed record DropView(int Id,string Weapon,V Position,double Heading,int Magazine,int Reserve,double PickupAt);
-public sealed record BotSkill(string Name,string EnglishName,double Reaction,double Accuracy,double Pause,int Burst,double Sight,double Turn,double Memory,int Damage);
+public sealed record BotSkill(string Name,string EnglishName,string ChineseName,double Reaction,double Accuracy,double Pause,int Burst,double Sight,double Turn,double Memory,int Damage);
 public enum Team {T,CT}
 
 public sealed partial class Combat
 {
     public static readonly BotSkill[] BotSkills={
-        new("Лёгкая","Easy",.65,.25,1.2,3,1600,2.8,3,12),
-        new("Обычная","Normal",.4,.42,.8,4,2000,4,5,18),
-        new("Сложная","Hard",.25,.6,.55,5,2400,5,7,22),
-        new("Эксперт","Expert",.18,.75,.35,6,2800,6,9,26)
+        new("Лёгкая","Easy","简单",.65,.25,1.2,3,1600,2.8,3,12),
+        new("Обычная","Normal","普通",.4,.42,.8,4,2000,4,5,18),
+        new("Сложная","Hard","困难",.25,.6,.55,5,2400,5,7,22),
+        new("Эксперт","Expert","专家",.18,.75,.35,6,2800,6,9,26)
     };
     public bool Rounds {get;}
     public int Difficulty {get;private set;}
@@ -18,7 +18,7 @@ public sealed partial class Combat
     public double Fov=>ZoomLevel==0?90:Weapon.Id switch{
         "awp"=>ZoomLevel==1?40:10,"scout"=>ZoomLevel==1?40:15,"g3sg1"=>ZoomLevel==1?40:15,
         "aug" or "sg552"=>55,_=>90};
-    public double MouseScale=>Fov/90;
+    public double MouseScale=>Fov/90*MouseSensitivity/DefaultSensitivity;
     public int RoundNumber {get;private set;}
     public int TWins {get;private set;}
     public int CtWins {get;private set;}
@@ -38,18 +38,9 @@ public sealed partial class Combat
     {
         CloseMenu();if(team==PlayerTeam)return;
         PlayerTeam=team;
-        // Four fixed bots on each side. Bot 05 fills the side without the player.
-        foreach(var bot in Bots)
-        {
-            bot.IsCt=bot.Id<=4||(bot.Id==5&&team==Team.T);
-            bot.Enemy=bot.IsCt!=(team==Team.CT);
-            var spawns=bot.IsCt?scene.CounterSpawns:scene.TerroristSpawns;
-            int index=bot.Id==5?4:bot.Id<=4?bot.Id-1:bot.Id-6;
-            bot.Home=scene.GroundNear(spawns[Math.Min(index,spawns.Length-1)]);
-            bot.WeaponId=bot.IsCt?"m4a1":"ak47";
-        }
+        BalanceBots();
         RestartRound(player,true);
-        Show($"Вы за {team}. Составы выровнены: 5 на 5. B — покупка",$"You joined {team}. Teams balanced to 5 vs 5. B — buy");
+        Show($"Вы за {team}. Автобаланс включён. B — покупка",$"You joined {team}. Auto-balance enabled. B — buy",$"你加入了 {team}。已自动平衡队伍。B — 购买");
     }
     private V lastEye;
     private double lastYaw;
@@ -58,7 +49,7 @@ public sealed partial class Combat
     private readonly List<DropView> drops=new();
     private readonly HashSet<int> ownDropsUnderfoot=new();
     public IReadOnlyList<DropView> Drops=>drops;
-    public void SetDifficulty(int level){Difficulty=Compat.Clamp(level,0,3);Show("Сложность: "+BotSkills[Difficulty].Name,"Difficulty: "+BotSkills[Difficulty].EnglishName);}
+    public void SetDifficulty(int level){Difficulty=Compat.Clamp(level,0,3);Show("Сложность: "+BotSkills[Difficulty].Name,"Difficulty: "+BotSkills[Difficulty].EnglishName,"难度："+BotSkills[Difficulty].ChineseName);}
     public void ToggleScope()
     {
         if(Dead||MenuOpen||reloadEnds>Time)return;
@@ -78,7 +69,7 @@ public sealed partial class Combat
         if(manual||RoundNumber==0)Money=16000;
         Health=100;Scoped=false;CloseMenu();reloadEnds=0;lastShot=-100;hitUntil=0;effects.Clear();drops.Clear();ownDropsUnderfoot.Clear();feed.Clear();
         freezeEnds=Time+3;roundEnds=freezeEnds+RoundDuration;resultEnds=0;roundResult=UiMessage.Empty;RoundNumber++;aiAccumulator=0;handling.Reset();
-        nextShot=freezeEnds;Observer.Reset();DeathScene.Reset();requestedTeam=null;
+        nextShot=freezeEnds;Observer.Reset();DeathScene.Reset();requestedTeam=null;requestedBotCount=null;
         var playerSpawns=PlayerTeam==Team.CT?scene.CounterSpawns:scene.TerroristSpawns;
         player.Place(scene,playerSpawns[Math.Min(4,playerSpawns.Length-1)],PlayerTeam==Team.CT?Math.PI:Math.PI/2+4*Math.PI/180);
         lastEye=player.Eye;lastYaw=player.Yaw;lastCrouched=false;shotSpeed=0;shotGrounded=true;shotCrouched=false;
@@ -89,7 +80,7 @@ public sealed partial class Combat
             bot.NextShot=freezeEnds+.5;bot.ReloadUntil=0;bot.Magazine=30;bot.ReserveAmmo=90;
             bot.Heading=bot.IsCt?Math.PI:0;
         }
-        Show($"Раунд {RoundNumber}. Подготовка 3 с. B — покупка, H — сложность",$"Round {RoundNumber}. Starts in 3 s. B — buy, H — difficulty");
+        Show($"Раунд {RoundNumber}. Подготовка 3 с. B — покупка, H — настройки",$"Round {RoundNumber}. Starts in 3 s. B — buy, H — settings",$"第 {RoundNumber} 回合。3 秒后开始。B — 购买，H — 游戏设置");
     }
     private void UpdateRound(Player player)
     {
@@ -98,7 +89,7 @@ public sealed partial class Combat
         int ct=Bots.Count(b=>b.IsCt&&b.Alive)+(!Dead&&PlayerTeam==Team.CT?1:0),t=Bots.Count(b=>!b.IsCt&&b.Alive)+(!Dead&&PlayerTeam==Team.T?1:0);
         if(ct>0&&t>0&&Time<roundEnds)return;
         bool tWins=ct==0&&t>0,draw=ct==0&&t==0;
-        roundResult=draw?new("НИЧЬЯ","DRAW"):tWins?new("ПОБЕДА T","TERRORISTS WIN"):new("ПОБЕДА CT","COUNTER-TERRORISTS WIN");
+        roundResult=draw?new("НИЧЬЯ","DRAW","平局"):tWins?new("ПОБЕДА T","TERRORISTS WIN","恐怖分子获胜"):new("ПОБЕДА CT","COUNTER-TERRORISTS WIN","反恐精英获胜");
         if(!draw){if(tWins)TWins++;else CtWins++;bool playerWon=tWins==(PlayerTeam==Team.T);Money=Math.Min(16000,Money+(playerWon?3250:1400));}
         resultEnds=Time+5;Scoped=false;CloseMenu();player.StopMotion();
     }
@@ -149,7 +140,7 @@ public sealed partial class Combat
             if(occupied==drop.Weapon)continue;
             if(occupied.Length>0)DropOwned(occupied,lastEye,lastYaw,1.2);
             magazines[spec.Id]=drop.Magazine;reserves[spec.Rule.Ammo.Id]=Math.Min(spec.Rule.Ammo.Limit,ReserveFor(spec)+drop.Reserve);
-            Acquire(spec);if(autoEquip)Equip(spec,false);drops.Remove(drop);ownDropsUnderfoot.Remove(drop.Id);Show("Подобрано: "+spec.Name,"Picked up "+spec.Name);return true;
+            Acquire(spec);if(autoEquip)Equip(spec,false);drops.Remove(drop);ownDropsUnderfoot.Remove(drop.Id);Show("Подобрано: "+spec.Name,"Picked up "+spec.Name,"已拾取 "+spec.Name);return true;
         }
         return false;
     }
@@ -164,7 +155,7 @@ public sealed class Spectator
     private bool targetIsCt,hasObserved;
     public string TargetName=>NameIn(UiLanguage.Russian);
     internal string NameIn(UiLanguage language)=>targetId!=0?language.BotName(targetIsCt,targetId):
-        hasObserved?language.Pick("Нет живых игроков","No players alive"):"";
+        hasObserved?language.Pick("Нет живых игроков","No players alive","没有存活的玩家"):"";
     public double RestartProgress=>Compat.Clamp(spaceTime/1.2,0,1);
     private int targetId;
     private double yaw,pitch,spaceTime;

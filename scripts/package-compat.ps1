@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$bundle = Join-Path $project 'dist\v1.1.0\CS16.bundle'
+$bundle = Join-Path $project 'dist\v1.2.1\CS16.bundle'
 $null = New-Item -ItemType Directory -Path $bundle -Force
 $expected = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 function Copy-Artifact([string]$Source, [string]$Relative) {
@@ -12,7 +12,7 @@ function Copy-Artifact([string]$Source, [string]$Relative) {
 }
 $families = [ordered]@{'2020'='net47';'2021-2024'='net48';'2025-2026'='net8.0-windows';'2027'='net10.0-windows'}
 foreach ($family in $families.Keys) {
-    $output = Join-Path $project ('src\bin\v1.1.0\'+$families[$family])
+    $output = Join-Path $project ('src\bin\v1.2.1\'+$families[$family])
     if (-not (Test-Path -LiteralPath (Join-Path $output 'AutoCADCS.dll'))) { throw "Missing build: $family" }
     foreach ($file in Get-ChildItem -LiteralPath $output -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -eq 'AutoCADCS.deps.json' }) {
         if ($file.Name -match '^(AcMgd|AcDbMgd|AcCoreMgd|AdWindows|accore|acad)\.dll$') { throw "Host SDK DLL in output: $($file.Name)" }
@@ -24,7 +24,24 @@ Copy-Artifact (Join-Path $project 'distribution\cs16-unsupported.lsp') 'Contents
 Copy-Artifact (Join-Path $project 'distribution\cs16-loader.lsp') 'Contents\cs16-loader.lsp'
 Copy-Artifact (Join-Path $project 'distribution\README.txt') 'README.txt'
 Copy-Artifact (Join-Path $project 'distribution\THIRD-PARTY.txt') 'THIRD-PARTY.txt'
+Copy-Artifact (Join-Path $project 'LICENSE.txt') 'LICENSE.txt'
+Copy-Artifact (Join-Path $project 'AUTHORS.md') 'AUTHORS.md'
 Copy-Artifact (Join-Path $project 'src\packages.lock.json') 'BUILD-DEPENDENCIES.json'
+# Preserve the notices provided with the exact redistributed Microsoft packages.
+$assets = Get-Content -LiteralPath (Join-Path $project 'src\obj\project.assets.json') -Encoding UTF8 | ConvertFrom-Json
+$lock = Get-Content -LiteralPath (Join-Path $project 'src\packages.lock.json') -Encoding UTF8 | ConvertFrom-Json
+$frameworkPackages = $lock.dependencies.'.NETFramework,Version=v4.7'
+foreach ($dll in Get-ChildItem -LiteralPath (Join-Path $bundle 'Contents\2020') -Filter '*.dll' -File | Where-Object BaseName -ne 'AutoCADCS') {
+    $name = $dll.BaseName
+    $version = $frameworkPackages.$name.resolved
+    if (-not $version) { throw "Missing locked dependency: $name" }
+    $relative = $name.ToLowerInvariant()+'/'+$version
+    $cache = $assets.packageFolders.PSObject.Properties.Name | ForEach-Object { Join-Path $_ $relative } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $cache) { throw "Missing restored package notices: $name $version" }
+    $notices = @(Get-ChildItem -LiteralPath $cache -File | Where-Object { $_.Extension -eq '.nuspec' -or $_.Name -match '^(LICENSE|COPYING|THIRD-PARTY-NOTICES)(\.|$)' })
+    if (-not $notices.Count) { throw "No license metadata found: $name $version" }
+    foreach ($notice in $notices) { Copy-Artifact $notice.FullName ('ThirdPartyNotices\'+$name+'-'+$version+'\'+$notice.Name) }
+}
 foreach ($file in Get-ChildItem -LiteralPath $bundle -Recurse -File) {
     $resolved = [IO.Path]::GetFullPath($file.FullName)
     if (-not $resolved.StartsWith($bundle+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw 'Output escaped bundle' }
@@ -47,12 +64,17 @@ $hashes = foreach ($file in Get-ChildItem -LiteralPath $bundle -Recurse -File | 
     (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash+'  '+$file.FullName.Substring($bundle.Length+1).Replace('\','/')
 }
 [IO.File]::WriteAllLines((Join-Path $bundle 'SHA256SUMS.txt'),$hashes,(New-Object Text.UTF8Encoding($false)))
-$zip = Join-Path $project 'dist\CS16-v1.1.0-AutoCAD2020-2027.zip'
+$zip = Join-Path $project 'dist\CS16-v1.2.1-AutoCAD2020-2027.zip'
 & python (Join-Path $project 'scripts\make_portable.py')
 if ($LASTEXITCODE) { throw 'Portable launcher generation failed' }
 $portable = Join-Path (Split-Path -Parent $bundle) 'CS16.lsp'
 $readme = Join-Path (Split-Path -Parent $bundle) 'README.txt'
 Copy-Item -LiteralPath (Join-Path $project 'distribution\README.txt') -Destination $readme -Force
-Compress-Archive -LiteralPath @($bundle,$portable,$readme) -DestinationPath $zip -Force
+$rootNotices = foreach ($name in @('LICENSE.txt','THIRD-PARTY.txt','AUTHORS.md')) {
+    $target = Join-Path (Split-Path -Parent $bundle) $name
+    Copy-Item -LiteralPath (Join-Path $bundle $name) -Destination $target -Force
+    $target
+}
+Compress-Archive -LiteralPath (@($bundle,$portable,$readme)+$rootNotices) -DestinationPath $zip -Force
 Write-Host "Package ready: $zip"
 Get-Item -LiteralPath $zip | Select-Object FullName,Length

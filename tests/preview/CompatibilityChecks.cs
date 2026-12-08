@@ -12,7 +12,7 @@ static class CompatibilityChecks
         using var stream=assembly.GetManifestResourceStream(assembly.GetManifestResourceNames().Single(n=>n.EndsWith("scene.json")))!;
         using var reader=new StreamReader(stream);string json=reader.ReadToEnd();
         var sceneType=assembly.GetType("CadDustLab.Scene",true)!;
-        var scene=Activator.CreateInstance(sceneType,new object[]{json,true})!;
+        var scene=Activator.CreateInstance(sceneType,new object[]{json})!;
         var frame=sceneType.GetMethod("Render")!.Invoke(scene,new object?[]{0d,null,null})!;
         var batch=assembly.GetType("CadDustLab.VectorBatch",true)!.GetMethod("Build")!.Invoke(null,new[]{frame})!;
         int count=((Array)batch.GetType().GetProperty("Chunks")!.GetValue(batch)!).Length;
@@ -49,6 +49,26 @@ static class CompatibilityChecks
         // Serialization is used for assets, diagnostics, and renderer output.
         using var document=JsonDocument.Parse(JsonSerializer.Serialize(new V(1,2,3)));
         Check(document.RootElement.GetProperty("X").GetDouble()==1,"Framework JSON runtime/dependency binding");
-        Console.WriteLine("COMPATIBILITY CHECKS PASSED: timer, clamp, 10000-entry queue, JSON dependency loading.");
+        // Inject a failure at every position: later graphics/state restoration
+        // steps must still execute, in order, and the original error is retained.
+        for(int failed=0;failed<6;failed++)
+        {
+            var visited=new List<int>();int fault=failed;
+            var error=new UnauthorizedAccessException("log folder denied");
+            var failures=BestEffort.Run(Enumerable.Range(0,6).Select(i=>(Action)(()=>{visited.Add(i);if(i==fault)throw error;})).ToArray());
+            Check(visited.SequenceEqual(Enumerable.Range(0,6))&&failures.Length==1&&ReferenceEquals(failures[0],error),"Cleanup stopped after a failed step");
+        }
+        string temporary=Path.Combine(Path.GetTempPath(),"CS16-log-check-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temporary);
+        try
+        {
+            string blocker=Path.Combine(temporary,"blocked");File.WriteAllText(blocker,"file, not directory");
+            BestEffort.WriteLater(Path.Combine(blocker,"report.json"),"{}").GetAwaiter().GetResult();
+            Check(!BestEffort.WriteText(Path.Combine(blocker,"report.json"),"{}"),"Unwritable log destination was accepted");
+            string valid=Path.Combine(temporary,"журналы","报告.json");
+            Check(BestEffort.WriteText(valid,"{}")&&File.ReadAllText(valid)=="{}","Log writer did not recover/create a Unicode directory");
+        }
+        finally{Directory.Delete(temporary,true);}
+        Console.WriteLine("COMPATIBILITY CHECKS PASSED: timer, clamp, 10000-entry queue, JSON dependency loading, fault-tolerant cleanup and log I/O.");
     }
 }

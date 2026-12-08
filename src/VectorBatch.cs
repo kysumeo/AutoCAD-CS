@@ -26,6 +26,19 @@ public sealed record VectorBatch(VectorChunk[] Chunks)
         foreach(var v in p)vertices.Add(new(v.X,v.Y,z));
         Span<int> indices=p.Length<=96?stackalloc int[96]:new int[p.Length];int count=p.Length;
         double area=0;for(int i=0;i<p.Length;i++)area+=Cross(p[i],p[(i+1)%p.Length]);
+        // Rectangular strokes and weapon pixels dominate the frame. Keep the
+        // general ear clipper for concave polygons, but avoid it for convex quads.
+        if(count==4)
+        {
+            double sign=area<0?-1:1;bool convex=true;
+            for(int i=0;i<4;i++)if(sign*Cross(p[(i+1)%4]-p[i],p[(i+2)%4]-p[(i+1)%4])<=1e-9){convex=false;break;}
+            if(convex)
+            {
+                if(area<0){Triangle(first+3,first+2,first+1,polygon.Color,faces,colors);Triangle(first+3,first+1,first,polygon.Color,faces,colors);}
+                else{Triangle(first,first+1,first+2,polygon.Color,faces,colors);Triangle(first,first+2,first+3,polygon.Color,faces,colors);}
+                return;
+            }
+        }
         for(int i=0;i<count;i++)indices[i]=area<0?count-1-i:i;
         while(count>3)
         {

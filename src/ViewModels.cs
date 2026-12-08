@@ -6,6 +6,7 @@ public static class ViewModels
 {
     private const double Scale=.8;
     private static readonly Lazy<Dictionary<string,Dictionary<string,ScreenPolygon[]>>> slides=new(Load);
+    public static void WarmUp()=>_ = slides.Value;
     public static IReadOnlyCollection<string> Weapons=>slides.Value.Keys;
     private static Dictionary<string,Dictionary<string,ScreenPolygon[]>> Load()
     {
@@ -39,6 +40,11 @@ public static class ViewModels
         double amount=Math.Min(1,game.MoveSpeed/180),x=Math.Sin(game.WalkPhase*Math.PI*2)*5*amount,y=Math.Abs(Math.Cos(game.WalkPhase*Math.PI*2))*4*amount;
         y+=game.Recoil*4;
         if(Math.Abs(x)+Math.Abs(y)<.001){shapes.AddRange(frame);return;}
-        foreach(var shape in frame)shapes.Add(new(shape.Points.Select(p=>new V(p.X+x,p.Y+y,0)).ToArray(),shape.Color));
+        foreach(var shape in frame)
+        {
+            var points=new V[shape.Points.Length];
+            for(int i=0;i<points.Length;i++){var p=shape.Points[i];points[i]=new V(p.X+x,p.Y+y,0);}
+            shapes.Add(new(points,shape.Color));
+        }
     }
 }

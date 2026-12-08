@@ -1,10 +1,12 @@
 using CadDustLab;
 using System.Text.Json;
 using System.Diagnostics;
+if(args.Length==1&&args[0]=="--optimization"){OptimizationChecks.Run();return;}
+if(args.Length==1&&args[0]=="--settings"){SettingsChecks.Run();return;}
 if(args.Length is 1 or 2&&args[0]=="--language"){LanguageChecks.Run(args.Length==2?args[1]:null);return;}
 if(args.Length==1&&args[0]=="--compat"){CompatibilityChecks.Run();return;}
 if(args.Length==1&&args[0]=="--input"){InputChecks.Run();return;}
-if(args.Length==1&&args[0]=="--freeze"){FreezeChecks.Run(new Scene(File.ReadAllText("../../assets/scene.json"),true));return;}
+if(args.Length==1&&args[0]=="--freeze"){FreezeChecks.Run(new Scene(File.ReadAllText("../../assets/scene.json")));return;}
 if(args.Length==1&&args[0]=="--health"){HealthChecks.Run();return;}
 if(args.Length==1&&args[0]=="--crouch"){CrouchChecks.Run();return;}
 if(args.Length==1&&args[0]=="--gameplay24"){Gameplay24Checks.Run();return;}
@@ -13,7 +15,7 @@ if(args.Length==1&&args[0]=="--draft"){DraftChecks.Run();return;}
 if(args.Length==1&&args[0]=="--rounds"){RoundChecks.Run();return;}
 var scene=new Scene(File.ReadAllText("../../assets/scene.json"));
 if(args.Length==2&&args[0]=="--bench"){Perf.Run(scene,args[1]);return;}
-Console.WriteLine($"{scene.FaceCount} faces; {scene.PatchCount} vector patches; route {scene.RouteLength:F0} units");
+Console.WriteLine($"{scene.FaceCount} faces; {scene.DrawingMarkCount} drawing marks; route {scene.RouteLength:F0} units");
 PolishChecks.Run(scene);
 OcclusionChecks.Run(scene);
 PipelineChecks.Run(scene);

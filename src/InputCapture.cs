@@ -62,6 +62,7 @@ internal sealed class InputCapture:IDisposable
     private readonly KeyboardHook keyboardCallback;
     private nint keyboardHook,previousCursor;
     private readonly PhysicalInput physical=new();
+    private readonly InputFocus focus=new();
     private readonly CursorBalance cursor=new(ShowCursor);
     private readonly ManualResetEvent stopSampling=new(false);
     private readonly ManualResetEvent inputReady=new(false);
@@ -77,7 +78,7 @@ internal sealed class InputCapture:IDisposable
     private int focusLost;
     internal volatile bool MenuOpen,Suspended;
     internal FrameDiagnostics? Diagnostics;
-    internal bool Captured {get;private set;}
+    internal bool Captured=>focus.Captured;
     internal bool ResetRequested=>false;
     internal string ReleaseReason {get;private set;}="not started";
     internal int MovementPresses=>physical.MovementPresses;
@@ -91,7 +92,7 @@ internal sealed class InputCapture:IDisposable
     internal int CursorMessages {get;private set;}
     internal int CursorRepairs {get;private set;}
     internal double MouseDistance {get;private set;}
-    internal object InputStats()=>new{source="dedicated Win32 input thread; host messages suppress only",physical=physical.Stats(),physicalEvents=Interlocked.Read(ref physicalEvents),lastPhysicalKey,SuppressedMessages,StaleMessages,MaximumMessageAgeMs,CursorMessages,CursorRepairs,cursorHideDebt=cursor.Debt};
+    internal object InputStats()=>new{source="dedicated Win32 input thread; host messages suppress only",physical=physical.Stats(),physicalEvents=Interlocked.Read(ref physicalEvents),lastPhysicalKey,SuppressedMessages,StaleMessages,MaximumMessageAgeMs,CursorMessages,CursorRepairs,cursorHideDebt=cursor.Debt,inputReady=physical.FocusReady,capturePending=focus.Pending,automaticReturn=focus.Automatic};
 
     internal InputCapture(nint viewport)
     {
@@ -103,7 +104,6 @@ internal sealed class InputCapture:IDisposable
             keyboardHook=SetWindowsHookEx(2,keyboardCallback,0,GetCurrentThreadId());
             if(keyboardHook==0)throw new InvalidOperationException("AutoCAD keyboard hook failed: "+Marshal.GetLastWin32Error());
             cursorWindow=new CursorWindow(this,viewport);
-            var initial=new bool[256];ReadPhysical(initial);physical.Sample(initial,KeyActions.NowMs);physical.Capture(false);
             sampler=new Thread(SampleLoop){IsBackground=true,Name="CS16 physical input"};sampler.Start();
             if(!inputReady.WaitOne(3000)||inputFailure is not null)throw new InvalidOperationException(inputFailure??"CS16 input thread did not start.");
         }
@@ -121,7 +121,7 @@ internal sealed class InputCapture:IDisposable
         void Prime()
         {
             ReadPhysical(state);for(int key=0xa0;key<=0xa5;key++)raw[key]=(GetAsyncKeyState(key)&0x8000)!=0;
-            physical.Sample(state,KeyActions.NowMs);physical.Capture(false);
+            physical.GainFocus(state,KeyActions.NowMs);
         }
         bool Active()=>!Suspended&&GetAncestor(GetForegroundWindow(),3)==owner;
         KeyboardHook keys=(code,message,data)=>
@@ -160,7 +160,7 @@ internal sealed class InputCapture:IDisposable
         {
             // The hooks run on this message-pumping thread, never on AutoCAD's
             // render thread. Callbacks only update bounded in-memory input state.
-            PeekMessage(out _,0,0,0,0);Prime();focused=Active();
+            PeekMessage(out _,0,0,0,0);focused=Active();if(focused)Prime();else physical.LoseFocus();
             keyHook=SetWindowsHookEx(13,keys,GetModuleHandle("user32.dll"),0);
             mouseHook=SetWindowsHookEx(14,mouse,GetModuleHandle("user32.dll"),0);
             if(keyHook==0||mouseHook==0)throw new InvalidOperationException("CS16 physical input hook failed: "+Marshal.GetLastWin32Error());
@@ -176,14 +176,14 @@ internal sealed class InputCapture:IDisposable
                 if(wake==0)break;
                 if(wake==uint.MaxValue)throw new InvalidOperationException("CS16 input wait failed: "+Marshal.GetLastWin32Error());
                 bool foreground=Active();
-                if(!foreground){physical.Capture(false);Interlocked.Exchange(ref focusLost,1);}
-                else if(!focused)Prime();
+                if(!foreground){physical.LoseFocus();Interlocked.Exchange(ref focusLost,1);}
+                else if(!focused||!physical.FocusReady)Prime();
                 focused=foreground;
                 int count=0;while(count++<64&&PeekMessage(out var message,0,0,0,1)){TranslateMessage(ref message);DispatchMessage(ref message);}
                 if(foreground)physical.Sample(state,KeyActions.NowMs);
             }
         }
-        catch(Exception ex){inputFailure=ex.Message;physical.Capture(false);Interlocked.Exchange(ref focusLost,1);inputReady.Set();}
+        catch(Exception ex){inputFailure=ex.Message;physical.LoseFocus();Interlocked.Exchange(ref focusLost,1);inputReady.Set();}
         finally{if(keyHook!=0)UnhookWindowsHookEx(keyHook);if(mouseHook!=0)UnhookWindowsHookEx(mouseHook);GC.KeepAlive(keys);GC.KeepAlive(mouse);}
     }
     private bool Foreground=>GetAncestor(GetForegroundWindow(),3)==owner;
@@ -197,33 +197,48 @@ internal sealed class InputCapture:IDisposable
     }
     internal bool Capture()
     {
-        if(disposed||Suspended||Captured||!Foreground||!RefreshBounds())return Captured;
+        if(disposed||Captured)return Captured;
+        focus.RequestStart();
+        return TryCapture();
+    }
+    private bool TryCapture()
+    {
+        if(disposed||Captured||inputFailure is not null)return Captured;
+        bool shortcut=(GetAsyncKeyState(18)&0x8000)!=0||(GetAsyncKeyState(0x5b)&0x8000)!=0||(GetAsyncKeyState(0x5c)&0x8000)!=0;
+        // Automatic return belongs to the document frame, not an owned palette
+        // or dialog. An explicit CS16START/F6 request also supports floating UI.
+        if(!focus.CanCapture(Foreground,GetForegroundWindow()==GetAncestor(viewport,2),Suspended,physical.FocusReady,shortcut)||!RefreshBounds())return false;
         if(!ClipCursor(ref bounds))return false;
         if(!SetCursorPos(center.X,center.Y)){UnclipCursor(0);return false;}
         GetCursorPos(out baseline);
+        if(!physical.Capture(true)){UnclipCursor(0);return false;}
         captureBegin=GetTickCount();hasCaptureRange=true;Interlocked.Exchange(ref focusLost,0);
-        physical.Capture(true);Captured=true;CaptureCount++;ReleaseReason="captured";
+        focus.CaptureSucceeded();CaptureCount++;ReleaseReason="captured";
         cursor.Hide();previousCursor=SetCursor(0);
         nint child=WindowFromPoint(center);
         if(child!=viewport&&IsChild(viewport,child)&&GetWindowThreadProcessId(child,out _)==GetCurrentThreadId())
             mouseWindow=new CursorWindow(this,child);
         return true;
     }
-    internal void Release(string reason)
+    internal void Release(string reason,bool interrupted=false)
     {
         if(Captured){releaseAt=GetTickCount();UnclipCursor(0);}
-        Captured=false;physical.Capture(false);ReleaseReason=reason;
+        focus.Release(interrupted);physical.Capture(false);ReleaseReason=reason;
         mouseWindow?.ReleaseHandle();mouseWindow=null;
         if(cursor.Debt>0){cursor.Restore();SetCursor(previousCursor);previousCursor=0;}
     }
     internal GameInput Read()
     {
-        if(!Foreground||Suspended||Interlocked.Exchange(ref focusLost,0)!=0)
-        {if(Captured)Release("focus lost");return new();}
+        bool lost=Interlocked.Exchange(ref focusLost,0)!=0;
+        if(!Foreground||Suspended||lost)
+        {
+            if(!Foreground)physical.LoseFocus();
+            if(Captured)Release("focus lost",interrupted:true);return new();
+        }
         var sample=physical.Read(KeyActions.NowMs);
         if(sample.Actions.Contains(0x75)){if(Captured)Release("F6");else Capture();return new();}
-        if(!Captured)return new();
-        if(sample.Held[18]||sample.Held[0x5b]||sample.Held[0x5c]){Release("system shortcut");return new();}
+        if(!Captured){TryCapture();return new();}
+        if(sample.Held[18]||sample.Held[0x5b]||sample.Held[0x5c]){Release("system shortcut",interrupted:true);return new();}
         if(sample.Actions.Contains(27))
         {
             EscapeCount++;
@@ -269,7 +284,7 @@ internal sealed class InputCapture:IDisposable
             if(code==0&&!disposed&&!Suspended&&Foreground)
             {
                 int k=(int)(key&255);uint time=unchecked((uint)GetMessageTime());
-                if(k is 0x12 or 0x5b or 0x5c){if(Captured)Release("system shortcut");}
+                if(k is 0x12 or 0x5b or 0x5c){if(Captured&&((nuint)flags&0x80000000u)==0)Release("system shortcut",interrupted:true);}
                 else if(Captured||k==0x75||DuringCapture(time)){ObserveMessage(time);return 1;}
             }
         }
@@ -282,8 +297,8 @@ internal sealed class InputCapture:IDisposable
         try
         {
             if(disposed)return false;
-            if(message.Message==0x1c&&message.WParam==0){Release("focus lost");return false;}
-            if(!Foreground||Suspended){if(Captured)Release("focus lost");return false;}
+            if(message.Message==0x1c&&message.WParam==0){physical.LoseFocus();Release("focus lost",interrupted:true);return false;}
+            if(!Foreground||Suspended){if(!Foreground)physical.LoseFocus();if(Captured)Release("focus lost",interrupted:true);return false;}
             // Exactly one synthetic move lets CAD erase its green hardware cursor.
             if(message.Message==0x200&&cursorRefresh&&message.Position.X==center.X+1&&message.Position.Y==center.Y)
             {cursorRefresh=false;return false;}

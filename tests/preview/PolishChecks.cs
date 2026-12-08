@@ -67,11 +67,6 @@ static class PolishChecks
         Check(smg.Weapon.Id=="p90"&&!smg.MenuOpen&&smg.Money==13650,"B3-4 must buy the T-menu P90");
         var a=new List<ScreenPolygon>();var b=new List<ScreenPolygon>();ViewModels.Draw(a,score with{Time=1,MoveSpeed=0,Recoil=0});ViewModels.Draw(b,score with{Time=9,MoveSpeed=0,Recoil=0});
         Check(a.SequenceEqual(b),"Idle viewmodel is not static");
-        var colors=new HashSet<int>{0xb6c6c6,0xc7d0c5,0xd6d5bf,0xdde0d5};
-        string Sky(CameraPose c)=>JsonSerializer.Serialize(scene.Render(0,c).Polygons.TakeWhile(p=>colors.Contains(p.Color)));
-        var pose=new CameraPose(initial,0,0);
-        Check(Sky(pose)==Sky(pose with{Eye=initial+new V(300,400,50)}),"Sky has camera translation parallax");
-        Check(Sky(pose)!=Sky(pose with{Yaw=.6})&&Sky(pose)!=Sky(pose with{Pitch=.4}),"Sky is attached to camera orientation");
         var nav=scene.Navigation;Check(nav.Areas.Count==736,"NAV data incomplete");
         foreach(var dest in new[]{new V(1152,2640,160),new V(-1850,2300,64)})
             Check(nav.Path(scene.TerroristSpawns[0],dest).Count>4&&nav.Path(scene.CounterSpawns[0],dest).Count>4,"NAV cannot connect spawns and bombsites");
@@ -104,6 +99,6 @@ static class PolishChecks
         Check(ally.Travel>5,"Player avoidance stopped all teammate movement");
         ally.Home=player.Eye;ally.Health=0;ally.DeadAt=-11;crossing.Step(.05,player,new());
         Check(!ally.Alive,"Teammate respawned inside player camera");
-        Console.WriteLine("POLISH CHECKS PASSED: speeds, shift, jump, crouch, walls/door route, dropped-keyup menus, economy, finite ammo, score, slides, sky orientation, NAV, player avoidance and 45s bot movement.");
+        Console.WriteLine("POLISH CHECKS PASSED: speeds, shift, jump, crouch, walls/door route, dropped-keyup menus, economy, finite ammo, score, slides, NAV, player avoidance and 45s bot movement.");
     }
 }

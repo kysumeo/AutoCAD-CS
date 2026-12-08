@@ -14,49 +14,30 @@ namespace CadDustLab;
 public class Commands
 {
     private static Walk? walk;
-    private const string CommandGroup="CS16_V110";
-    [CommandMethod(CommandGroup,"CS16STOP110",CommandFlags.Modal)] public void DraftStop()=>Stop();
-    private static IEnumerable<Type> LegacyTypes=>AppDomain.CurrentDomain.GetAssemblies().Where(a=>a.GetName().Name is "CadDustCompat24" or "CadDustCompat23" or "CadDustCompat22" or "CadDustCompat21" or "CadDustCompat20" or "CadDustRound19" or "CadDustRound18" or "CadDustRound17" or "CadDustRound16" or "CadDustRound15" or "CadDustDraft14" or "CadDustPolish13").Select(a=>a.GetType("CadDustLab.Commands")!);
-    private static Type? LegacyType=>LegacyTypes.FirstOrDefault(t=>t.GetField("walk",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)?.GetValue(null) is not null);
-    private static bool LegacyActive=>LegacyType?.GetField("walk",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)?.GetValue(null) is not null;
-    private static void Legacy(string method){foreach(var t in method=="Stop"?LegacyTypes:LegacyTypes.Where(t=>t==LegacyType))t.GetMethod(method)!.Invoke(Activator.CreateInstance(t),null);}
-    [CommandMethod(CommandGroup,"DUSTWALK",CommandFlags.Modal)] public void Start(){if(walk is null&&LegacyActive)Legacy("Start");else Launch(false,true);}
-    [CommandMethod(CommandGroup,"DUSTPLAY",CommandFlags.Modal)] public void Play(){if(walk is null&&LegacyActive)Legacy("Play");else Launch(true,true);}
+    private const string CommandGroup="CS16_V121";
+    [CommandMethod(CommandGroup,"CS16STOP121",CommandFlags.Modal)] public void DraftStop()=>Stop();
     [CommandMethod(CommandGroup,"CS16",CommandFlags.Modal)] public void CombatVersion()=>Launch(true,true);
-    [CommandMethod(CommandGroup,"CS16V110",CommandFlags.Modal)] public void CompatibleVersion()=>Launch(true,true);
-    [CommandMethod(CommandGroup,"CS16ROLLBACK19",CommandFlags.Modal)] public void Rollback19()
-    {
-        var old=LegacyTypes.FirstOrDefault(t=>t.Assembly.GetName().Name=="CadDustRound19");
-        if(old is null){Acad.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\nLoad the preserved CadDustRound19.dll first.\n");return;}
-        Stop();old.GetMethod("CombatVersion")!.Invoke(Activator.CreateInstance(old),null);
-    }
-    [CommandMethod(CommandGroup,"DUSTA",CommandFlags.Modal)] public void AreaA(){if(walk is null)Legacy("AreaA");else walk.Go(new(1152,2640,128),Math.PI);}
-    [CommandMethod(CommandGroup,"DUSTB",CommandFlags.Modal)] public void AreaB(){if(walk is null)Legacy("AreaB");else walk.Go(new(-1850,2300,64),0);}
-    [CommandMethod(CommandGroup,"DUSTMID",CommandFlags.Modal)] public void AreaMid(){if(walk is null)Legacy("AreaMid");else walk.Go(new(-384,1100,64),0);}
-    [CommandMethod(CommandGroup,"DUSTT",CommandFlags.Modal)] public void AreaT(){if(walk is null)Legacy("AreaT");else walk.Go(new(-832,-704,204),0);}
-    [CommandMethod(CommandGroup,"DUSTCT",CommandFlags.Modal)] public void AreaCt(){if(walk is null)Legacy("AreaCt");else walk.Go(new(352,2240,-60),Math.PI/2);}
-    [CommandMethod(CommandGroup,"DUSTTIMER",CommandFlags.Modal)] public void TimerPlay()=>Launch(true,false);
-    [CommandMethod(CommandGroup,"DUSTPULSE",CommandFlags.Modal)] public void PulsePlay()=>Launch(true,true);
-    [CommandMethod(CommandGroup,"DUSTTIMERWALK",CommandFlags.Modal)] public void TimerWalk()=>Launch(false,false);
-    [CommandMethod(CommandGroup,"DUSTPULSEWALK",CommandFlags.Modal)] public void PulseWalk()=>Launch(false,true);
-    [CommandMethod(CommandGroup,"DUSTREPORT",CommandFlags.Modal)] public void Report(){if(walk is null)Legacy("Report");else walk.Report();}
+    [CommandMethod(CommandGroup,"CS16V121",CommandFlags.Modal)] public void CompatibleVersion()=>Launch(true,true);
+    [CommandMethod(CommandGroup,"CS16REPORT",CommandFlags.Modal)] public void Report()=>walk?.Report();
     private static void Launch(bool interactive,bool posted)
     {
         if(!HostCompatibility.Check())return;
-        // A loaded .NET DLL cannot be unloaded from AutoCAD. Stop the preserved
-        // classic instance explicitly when switching back to this command group.
-        Legacy("Stop");
         walk?.Dispose();walk=null;
         try{var next=new Walk(Acad.DocumentManager.MdiActiveDocument,interactive,posted);next.Start();walk=next;}
         catch(System.Exception ex)
         {
-            try{File.WriteAllText(Path.Combine(HostCompatibility.LogDirectory,"startup.error.txt"),ex.ToString());}catch(IOException){}catch(UnauthorizedAccessException){}
-            Acad.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\nCS16 start failed: "+ex.Message+". Details: %LOCALAPPDATA%/CS16/logs/v1.1.0.\n");
+            BestEffort.Run(()=>BestEffort.WriteLater(Path.Combine(HostCompatibility.LogDirectory,"startup.error.txt"),ex.ToString()));
+            Acad.DocumentManager.MdiActiveDocument.Editor.WriteMessage("\nCS16 start failed: "+ex.Message+". Details: %LOCALAPPDATA%/CS16/logs/v1.2.1.\n");
         }
     }
-    [CommandMethod(CommandGroup,"DUSTSTOP",CommandFlags.Modal)] public void Stop(){walk?.Dispose();walk=null;Legacy("Stop");}
-    [CommandMethod(CommandGroup,"DUSTPAUSE",CommandFlags.Modal)] public void Pause(){if(walk is null)Legacy("Pause");else walk.TogglePause();}
-    [CommandMethod(CommandGroup,"DUSTRESUME",CommandFlags.Modal)] public void Resume(){if(walk is null)Legacy("Resume");else walk.Resume();}
+    [CommandMethod(CommandGroup,"CS16STOP",CommandFlags.Modal)] public void Stop(){walk?.Dispose();walk=null;}
+    [CommandMethod(CommandGroup,"CS16PAUSE",CommandFlags.Modal)] public void Pause(){walk?.TogglePause();}
+    [CommandMethod(CommandGroup,"CS16RESUME",CommandFlags.Modal)] public void Resume(){walk?.Resume();}
+    [CommandMethod(CommandGroup,"CS16START",CommandFlags.Modal)] public void Start()
+    {
+        if(walk is not null){walk.Resume();return;}
+        Acad.DocumentManager.MdiActiveDocument?.Editor.WriteMessage("\nCS16: load the game with CS16 first, then press F6 or enter CS16START.\n");
+    }
 }
 
 // Every native wrapper is created, used and disposed on the CAD UI thread.
@@ -88,15 +69,24 @@ internal sealed class Painter:DrawableOverrule
     private NativeBatch[] batches=Array.Empty<NativeBatch>();
     internal long DrawCalls;
     internal string HudText="";
+    internal int HudSize=4;
     private ScreenLabel[] labels=Array.Empty<ScreenLabel>();
     private ScreenStroke[] strokes=Array.Empty<ScreenStroke>();
-    private readonly Dictionary<double,TextStyle> fonts=new();
-    private TextStyle Font(double height)
+    private readonly Dictionary<(double Height,bool Cjk),TextStyle> fonts=new();
+    private TextStyle Font(double height,string text)
     {
-        if(fonts.TryGetValue(height,out var style))return style;
-        string file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"isocpeur.ttf");
+        height=Math.Round(height*2)/2; // Bound the native font cache for scaled dynamic labels.
+        bool cjk=text.Any(c=>c is >= '\u2e80' and <= '\u9fff' or >= '\uff00' and <= '\uffef');
+        var key=(height,cjk);
+        if(fonts.TryGetValue(key,out var style))return style;
+        string folder=Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        string file=Path.Combine(folder,"isocpeur.ttf");
+        // ISOCPEUR has no Chinese glyphs. Use an installed Unicode font for
+        // Chinese labels; keep the original CAD lettering for Russian/English.
+        // Japanese MS Gothic does not cover the Simplified Chinese UI strings.
+        if(cjk)file=HostCompatibility.ChineseFont??file;
         style=new TextStyle{FileName=File.Exists(file)?file:"isocp.shx",TextSize=height,XScale=1};
-        _=style.LoadStyleRec;fonts.Add(height,style);return style;
+        _=style.LoadStyleRec;fonts.Add(key,style);return style;
     }
     internal Painter(Polyline anchor,FrameDiagnostics diagnostics){this.anchor=anchor;this.diagnostics=diagnostics;SetCustomFilter();}
     internal void Replace(VectorBatch values)
@@ -130,14 +120,16 @@ internal sealed class Painter:DrawableOverrule
             foreach(var label in labels)
             {
                 wd.SubEntityTraits.TrueColor=new EntityColor((byte)(label.Color>>16),(byte)(label.Color>>8),(byte)label.Color);
-                wd.Geometry.Text(new(label.Position.X,label.Position.Y,label.Position.Z),Vector3d.ZAxis,Vector3d.XAxis,label.Text,true,Font(label.Height));
+                wd.Geometry.Text(new(label.Position.X,label.Position.Y,label.Position.Z),Vector3d.ZAxis,Vector3d.XAxis,label.Text,true,Font(label.Height,label.Text));
             }
             if(HudText.Length>0)
             {
                 wd.SubEntityTraits.TrueColor=new EntityColor(16,16,16);
                 using var points=new Point3dCollection(new[]{new Point3d(-800,400,99),new Point3d(800,400,99),new Point3d(800,450,99),new Point3d(-800,450,99)});
                 wd.Geometry.Polygon(points);wd.SubEntityTraits.TrueColor=new EntityColor(230,230,230);
-                wd.Geometry.Text(new(-775,416,100),Vector3d.ZAxis,Vector3d.XAxis,HudText,true,Font(18));
+                double size=18*Combat.InterfaceScale(HudSize);
+                if(HudSize!=4)size=Math.Min(size,1540/Math.Max(1,HudText.Sum(c=>c>0x2e80?1.0:char.IsWhiteSpace(c)?.3:.55)));
+                wd.Geometry.Text(new(-775,416,100),Vector3d.ZAxis,Vector3d.XAxis,HudText,true,Font(size,HudText));
             }
         }
         DrawCalls++;return true;
@@ -148,6 +140,9 @@ internal sealed record PreparedFrame(RenderRequest Request,VectorBatch Batch,int
 
 internal sealed class Walk:IDisposable
 {
+    // Only used if the host refuses removal. Keep those wrappers alive until
+    // process exit; a finalizer must not free a drawable still held by AutoCAD.
+    private static readonly List<(Polyline Anchor,Painter Painter)> retainedDrawables=new();
     private readonly Document doc;
     private readonly ViewTableRecord savedView;
     private readonly object savedGrid,savedCursor,savedUcs,savedLineweight,savedCursorType,savedPickbox;
@@ -184,7 +179,7 @@ internal sealed class Walk:IDisposable
         savedCursorType=Acad.GetSystemVariable("CURSORTYPE");savedPickbox=Acad.GetSystemVariable("PICKBOX");
         var asm=typeof(Scene).Assembly;
         using var stream=asm.GetManifestResourceStream(asm.GetManifestResourceNames().Single(x=>x.EndsWith("scene.json")))!;
-        using var reader=new StreamReader(stream);scene=new Scene(reader.ReadToEnd(),draft:true);
+        using var reader=new StreamReader(stream);scene=new Scene(reader.ReadToEnd());
         if(interactive){player=new Player(scene);combat=new Combat(scene,rounds:true);combat.RestartRound(player);}
         anchor.AddVertexAt(0,new(-800,-450),0,0,0);anchor.AddVertexAt(1,new(800,-450),0,0,0);
         anchor.AddVertexAt(2,new(800,450),0,0,0);anchor.AddVertexAt(3,new(-800,450),0,0,0);anchor.Closed=true;
@@ -214,9 +209,8 @@ internal sealed class Walk:IDisposable
             if(player is not null)
             {
                 input=new InputCapture(doc.Window.Handle){Diagnostics=diagnostics};requestCapture=false;
-                doc.Editor.WriteMessage("\nCS16: F6 capture/release. WASD run, Shift walk, Space jump, Ctrl duck, B buy, H difficulty, G drop, E swap, RMB scope. L then 1/2 changes language. Esc closes menus, hold Esc to release controls. DUSTSTOP restores drawing.\n");
+                doc.Editor.WriteMessage("\nCS16 v1.2.1: press F6 or enter CS16START to start playing. F6 releases controls. WASD move, Shift walk, Space jump, Ctrl crouch, B buy. H settings: 1 difficulty, 2 bot count, 3 team outlines, 4 interface size (1-4), 5 language, 6 mouse sensitivity. L then 1/2/3: Russian/English/Chinese. Hold Esc to release controls. CS16STOP restores drawing.\n");
             }
-            else doc.Editor.WriteMessage("\nDUSTWALK: 44-second automatic walk. DUSTPAUSE pauses, DUSTSTOP restores view.\n");
             pulse=new(diagnostics,()=>Tick(null,EventArgs.Empty)){DrivesFrames=posted};
             clock.Start();if(!posted)timer.Start();doc.Editor.UpdateScreen();
         }
@@ -227,12 +221,6 @@ internal sealed class Walk:IDisposable
     private void OnLeaveModal(object? sender,EventArgs e){if(input is not null)input.Suspended=false;}
     private void OnQuit(object? sender,EventArgs e)=>Dispose();
     internal void Resume(){if(!disposed&&input is not null)requestCapture=true;}
-    internal void Go(V position,double yaw)
-    {
-        if(disposed||player is null)return;player.Place(scene,position,yaw);camera.Reset();generation++;
-        painter.Replace(Prepare(new(generation,gameTime,player.Camera,Stopwatch.GetTimestamp(),combat?.Snapshot())).Batch);Present();
-        doc.Editor.WriteMessage($"\nDUST area: {player.Eye}. F6 to play.\n");
-    }
     internal void TogglePause()
     {
         if(disposed||finished)return;
@@ -267,7 +255,7 @@ internal sealed class Walk:IDisposable
                 {
                     using var movement=diagnostics.Measure("collision_camera");
                     bool choosingLanguage=combat?.LanguageMenuInput(keys)==true;
-                    if(!choosingLanguage&&keys.Actions?.Contains(0x74)==true){combat?.RestartRound(player,true);camera.Reset();generation++;}
+                    if(!choosingLanguage&&combat?.Menu!=Combat.SensitivityMenu&&keys.Actions?.Contains(0x74)==true){combat?.RestartRound(player,true);camera.Reset();generation++;}
                     if(!choosingLanguage&&combat is {Dead:false,MenuOpen:false})player.Look(keys.Dx*combat.MouseScale,keys.Dy*combat.MouseScale);
                     if(!choosingLanguage&&combat is {CanMove:true})
                     {
@@ -281,7 +269,7 @@ internal sealed class Walk:IDisposable
                     pose=camera.Follow(combat?.RenderCamera(player)??player.Camera,dt);
                 }
                 string hud=combat!.Language.Hud(active);
-                if(painter.HudText!=hud){painter.HudText=hud;changed=true;}
+                if(painter.HudText!=hud||painter.HudSize!=combat.InterfaceSize){painter.HudText=hud;painter.HudSize=combat.InterfaceSize;changed=true;}
             }
             if(worker?.TakeError() is { } error)throw new InvalidOperationException("Frame preparation failed",error);
             // Paused overlay is built once on state transition, not every tick.
@@ -296,7 +284,6 @@ internal sealed class Walk:IDisposable
                 if(player is null&&ready.Request.Time>=Scene.Duration)
                 {
                     timer.Stop();if(pulse is not null)pulse.DrivesFrames=false;clock.Stop();worker?.Dispose();finished=true;Save("completed");
-                    doc.Editor.WriteMessage($"\nDUSTWALK complete: {frames/Math.Max(.001,activeWallSeconds):F1} updates/s. DUSTSTOP clears.\n");
                 }
             }
             if(changed&&!presented)Present();
@@ -304,17 +291,24 @@ internal sealed class Walk:IDisposable
         }
         catch(System.Exception ex)
         {
-            input?.Release("error");
+            // Restore CAD first, even when logging, input release or one native
+            // cleanup step fails. No path access is allowed to bypass Dispose.
+            finished=true;Dispose();
             string failure=$"UTC {DateTime.UtcNow:O}; phase={diagnostics.CurrentPhase}; eye={player?.Eye}; crouched={player?.Crouched}; health={combat?.Health}; weapon={combat?.Weapon.Id}; round={combat?.RoundNumber}\n{ex}";
-            WriteLater(Path.Combine(DirectoryPath,"dust-async.error.txt"),failure);
-            WriteLater(Path.Combine(DirectoryPath,$"error-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}.txt"),failure);
-            finished=true;Save("error");Dispose();doc.Editor.WriteMessage("\nDust stopped after an error; see dust-async.error.txt.\n");
+            BestEffort.Run(
+                ()=>WriteLater(Path.Combine(DirectoryPath,"dust-async.error.txt"),failure),
+                ()=>WriteLater(Path.Combine(DirectoryPath,$"error-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}.txt"),failure),
+                ()=>Save("error"),
+                ()=>doc.Editor.WriteMessage("\n"+(combat?.Language??UiLanguage.English).Pick(
+                    "CS16 остановлен из-за ошибки. Журнал, если доступен: %LOCALAPPDATA%/CS16/logs/v1.2.1.",
+                    "CS16 stopped after an error. Log, if writable: %LOCALAPPDATA%/CS16/logs/v1.2.1.",
+                    "CS16 因错误停止。日志（若可写）：%LOCALAPPDATA%/CS16/logs/v1.2.1。")+"\n"));
         }
         finally
         {
             if(measuringActive){double ms=Compat.Elapsed(tickStamp).TotalMilliseconds;Sample(uiCosts,ms);diagnostics.Add("entire_active_callback",ms);}
             diagnostics.EndTick();inTick=false;
-            if(saveAfterTick)diagnostics.Save(DirectoryPath);
+            if(saveAfterTick)Report();
         }
     }
     private void Present()
@@ -326,7 +320,7 @@ internal sealed class Walk:IDisposable
     private void ResetGameView()
     {
         // Refit the 1600x900 drawing after any pan/zoom/orbit performed while paused.
-        // The pre-game savedView is independent and remains available for DUSTSTOP.
+        // The pre-game savedView is independent and remains available for CS16STOP.
         using var view=doc.Editor.GetCurrentView();
         view.ViewDirection=Vector3d.ZAxis;view.Target=Point3d.Origin;view.CenterPoint=Point2d.Origin;
         view.ViewTwist=0;view.PerspectiveEnabled=false;view.Height=900;view.Width=1600;
@@ -340,13 +334,15 @@ internal sealed class Walk:IDisposable
         input?.RefreshNativeCursor();
         doc.Editor.UpdateScreen();
     }
-    internal void Report()=>diagnostics.Save(DirectoryPath);
+    internal void Report()=>BestEffort.Run(()=>diagnostics.Save(DirectoryPath));
     private static void Sample(List<double> values,double value){if(values.Count>=8192)values.RemoveRange(0,4096);values.Add(value);}
     private static double P95(List<double> values)=>values.Count==0?0:values.OrderBy(x=>x).ElementAt((int)((values.Count-1)*.95));
     private static double Mean(List<double> values)=>values.Count==0?0:values.Average();
     private static double Max(List<double> values)=>values.Count==0?0:values.Max();
-    private static Task WriteLater(string path,string text)=>Task.Run(()=>{try{File.WriteAllText(path,text);}catch(IOException){}catch(UnauthorizedAccessException){}});
+    private static Task WriteLater(string path,string text)=>BestEffort.WriteLater(path,text);
     private void ReportInput(bool final)
+        =>BestEffort.Run(()=>CaptureInputReport(final));
+    private void CaptureInputReport(bool final)
     {
         if(input is null||player is null)return;
         if(!final&&reportTask is {IsCompleted:false})return;
@@ -366,7 +362,9 @@ internal sealed class Walk:IDisposable
         var previous=reportTask;
         reportTask=Task.Run(async()=>
         {
-            if(previous is not null)await previous;
+            if(previous is not null)try{await previous;}catch(System.Exception){} // A failed older report cannot poison later writes.
+            BestEffort.Run(()=>
+            {
             double Percentile(double[] values){Array.Sort(values);return values.Length==0?0:values[(int)((values.Length-1)*.95)];}
             string text=JsonSerializer.Serialize(new{
                 state.captured,state.reason,state.eye,state.yaw,state.pitch,state.distanceMoved,state.blockedSteps,
@@ -377,15 +375,18 @@ internal sealed class Walk:IDisposable
                 state.Grounded,state.Crouched,state.JumpCount,state.CrouchCount,state.Speed,state.VerticalSpeed,state.ScorePresses
                 ,state.inputStats
             },new JsonSerializerOptions{WriteIndented=true});
-            try{File.WriteAllText(path,text);}catch(IOException){}catch(UnauthorizedAccessException){}
+            BestEffort.WriteText(path,text);
+            });
         });
     }
     private void Save(string status)
+        =>BestEffort.Run(()=>CaptureResults(status));
+    private void CaptureResults(string status)
     {
         diagnostics.Save(DirectoryPath);
         string text=JsonSerializer.Serialize(new{
             status,seconds=clock.Elapsed.TotalSeconds,frames,activeSeconds=activeWallSeconds,activeUpdatesPerSecond=frames/Math.Max(.001,activeWallSeconds),
-            worldDrawCalls=painter.DrawCalls,sourceFaces=scene.FaceCount,sourcePatches=scene.PatchCount,peakVisiblePolygons=peak,
+            worldDrawCalls=painter.DrawCalls,sourceFaces=scene.FaceCount,sourceMarks=scene.DrawingMarkCount,peakVisiblePolygons=peak,
             meanUiMs=Mean(uiCosts),p95UiMs=P95(uiCosts),maxUiMs=Max(uiCosts),meanPrepareMs=Mean(buildCosts),p95PrepareMs=P95(buildCosts),maxPrepareMs=Max(buildCosts),
             p95PresentMs=P95(presentCosts),p95InputIntervalMs=P95(inputIntervals),maxInputIntervalMs=Max(inputIntervals),p95FrameAgeMs=P95(ages),
             coalescedRequests=worker?.Coalesced,completedFrames=worker?.Completed,
@@ -396,18 +397,29 @@ internal sealed class Walk:IDisposable
     }
     public void Dispose()
     {
-        if(disposed)return;disposed=true;pulse?.Dispose();input?.Dispose();timer.Stop();timer.Dispose();clock.Stop();worker?.Dispose();
-        Acad.DocumentManager.DocumentToBeDestroyed-=OnDocumentClosing;Acad.EnterModal-=OnModal;Acad.LeaveModal-=OnLeaveModal;Acad.BeginQuit-=OnQuit;
-        ReportInput(true);if(!finished)Save("stopped");
-        if(added)TransientManager.CurrentTransientManager.EraseTransient(anchor,viewports);
-        if(registered)Overrule.RemoveOverrule(RXObject.GetClass(typeof(Polyline)),painter);
-        painter.Clear();painter.Dispose();anchor.Dispose();
-        if(!savedOverruling)Overrule.Overruling=false;
-        if(Acad.DocumentManager.MdiActiveDocument==doc)
-        {
-            doc.Editor.SetCurrentView(savedView);Acad.SetSystemVariable("GRIDMODE",savedGrid);Acad.SetSystemVariable("UCSICON",savedUcs);doc.Editor.UpdateScreen();
-        }
-        Acad.SetSystemVariable("CURSORTYPE",savedCursorType);Acad.SetSystemVariable("PICKBOX",savedPickbox);
-        Acad.SetSystemVariable("CURSORSIZE",savedCursor);Acad.SetSystemVariable("LWDISPLAY",savedLineweight);savedView.Dispose();
+        if(disposed)return;disposed=true;
+        bool activeDocument=false;
+        var failures=BestEffort.Run(
+            ()=>pulse?.Dispose(),()=>input?.Dispose(),()=>timer.Stop(),()=>timer.Dispose(),()=>clock.Stop(),()=>worker?.Dispose(),
+            ()=>Acad.DocumentManager.DocumentToBeDestroyed-=OnDocumentClosing,
+            ()=>Acad.EnterModal-=OnModal,()=>Acad.LeaveModal-=OnLeaveModal,()=>Acad.BeginQuit-=OnQuit,
+            ()=>{if(added){if(!TransientManager.CurrentTransientManager.EraseTransient(anchor,viewports))throw new InvalidOperationException("AutoCAD could not remove the transient drawable");added=false;}},
+            ()=>{if(registered){Overrule.RemoveOverrule(RXObject.GetClass(typeof(Polyline)),painter);registered=false;}},
+            // Do not free objects still referenced by a failed native removal.
+            ()=>{if(!added&&!registered)painter.Clear();},
+            ()=>{if(!added&&!registered)painter.Dispose();},
+            ()=>{if(!added&&!registered)anchor.Dispose();},
+            ()=>{if(!savedOverruling)Overrule.Overruling=false;},
+            ()=>activeDocument=Acad.DocumentManager.MdiActiveDocument==doc,
+            ()=>{if(activeDocument)doc.Editor.SetCurrentView(savedView);},
+            ()=>{if(activeDocument)Acad.SetSystemVariable("GRIDMODE",savedGrid);},
+            ()=>{if(activeDocument)Acad.SetSystemVariable("UCSICON",savedUcs);},
+            ()=>Acad.SetSystemVariable("CURSORTYPE",savedCursorType),()=>Acad.SetSystemVariable("PICKBOX",savedPickbox),
+            ()=>Acad.SetSystemVariable("CURSORSIZE",savedCursor),()=>Acad.SetSystemVariable("LWDISPLAY",savedLineweight),
+            ()=>{if(activeDocument)doc.Editor.UpdateScreen();},()=>savedView.Dispose());
+        if(added||registered)retainedDrawables.Add((anchor,painter));
+        // All optional reports run only after restoration has been attempted.
+        BestEffort.Run(()=>ReportInput(true),()=>{if(!finished)Save("stopped");},
+            ()=>{if(failures.Length>0)WriteLater(Path.Combine(DirectoryPath,"cleanup.error.txt"),string.Join("\n",failures.Select(e=>e.ToString())));});
     }
 }

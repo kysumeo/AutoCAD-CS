@@ -75,8 +75,7 @@ internal sealed class FrameDiagnostics
     }
     internal void Save(string directory)
     {
-        string text=Snapshot(),path=Path.Combine(directory,"pipeline-"+Mode+".json");
-        _=Task.Run(()=>{try{File.WriteAllText(path,text);}catch(IOException){}catch(UnauthorizedAccessException){}});
+        BestEffort.Run(()=>BestEffort.WriteLater(Path.Combine(directory,"pipeline-"+Mode+".json"),Snapshot()));
     }
 }
 

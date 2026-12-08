@@ -6,13 +6,13 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/UiLanguage.cs" Link="UiLanguage.cs"/>
-    <Compile Include="../../src/Compat.cs" Link="Compat.cs"/>
-    <Compile Include="../../src/PhysicalInput.cs" Link="PhysicalInput.cs"/>
+    <Compile Include="../../src/Compat.cs" Link="Compat.cs"/><Compile Include="../../src/BestEffort.cs" Link="BestEffort.cs"/>
+    <Compile Include="../../src/PhysicalInput.cs" Link="PhysicalInput.cs"/><Compile Include="../../src/InputFocus.cs" Link="InputFocus.cs"/>
     <Compile Include="../../src/WeaponHandling.cs" Link="WeaponHandling.cs"/>
-    <Compile Include="../../src/Scene.cs" Link="Scene.cs"/><Compile Include="../../src/Player.cs" Link="Player.cs"/>
+    <Compile Include="../../src/Scene.cs" Link="Scene.cs"/><Compile Include="../../src/TeamColors.cs" Link="TeamColors.cs"/><Compile Include="../../src/Player.cs" Link="Player.cs"/>
     <Compile Include="../../src/LatestWorker.cs" Link="LatestWorker.cs"/><Compile Include="../../src/VectorBatch.cs" Link="VectorBatch.cs"/>
     <Compile Include="../../src/CameraSmoother.cs" Link="CameraSmoother.cs"/><Compile Include="../../src/Combat.cs" Link="Combat.cs"/>
-    <Compile Include="../../src/GameDrawing.cs" Link="GameDrawing.cs"/><Compile Include="../../src/Skybox.cs" Link="Skybox.cs"/>
+    <Compile Include="../../src/GameDrawing.cs" Link="GameDrawing.cs"/><Compile Include="../../src/GeometryScratch.cs" Link="GeometryScratch.cs"/><Compile Include="../../src/ImpactDrawing.cs" Link="ImpactDrawing.cs"/><Compile Include="../../src/GameSettings.cs" Link="GameSettings.cs"/>
     <Compile Include="../../src/Navigation.cs" Link="Navigation.cs"/><Compile Include="../../src/WeaponRules.cs" Link="WeaponRules.cs"/>
     <Compile Include="../../src/ViewModels.cs" Link="ViewModels.cs"/><Compile Include="../../src/KeyActions.cs" Link="KeyActions.cs"/>
     <Compile Include="../../src/DraftGeometry.cs" Link="DraftGeometry.cs"/><Compile Include="../../src/ActorSlides.cs" Link="ActorSlides.cs"/>

@@ -9,7 +9,7 @@ static class DraftChecks
     static bool Mono(int c)=>((c>>16)&255)==((c>>8)&255)&&((c>>8)&255)==(c&255);
     public static void Run()
     {
-        var sw=Stopwatch.StartNew();var scene=new Scene(File.ReadAllText("../../assets/scene.json"),draft:true);
+        var sw=Stopwatch.StartNew();var scene=new Scene(File.ReadAllText("../../assets/scene.json"));
         Console.WriteLine($"Draft: {scene.FaceCount} faces, {scene.DrawingMarkCount} cached vector marks, load {sw.ElapsedMilliseconds} ms");
         Check(scene.FaceCount==4002,"Draft changed map geometry");Check(ActorSlides.FrameCount==192,"Actor frames incomplete");
         RoundChecks.CheckUnchangedWeaponPoses();
@@ -62,7 +62,9 @@ static class DraftChecks
             var actor=new ActorView(1,near,enemy,phase,fall,false){Speed=speed,Heading=player.Yaw+Math.PI+direction*Math.PI/4};
             var frame=scene.Render(0,player.Camera,game with{Actors=new[]{actor}});VectorBatch.Build(frame);
             Check(frame.Polygons.Any(p=>p.FaceId==-101),$"Empty actor pose {enemy}/{pose}/{direction}");
-            Check(frame.Polygons.Where(p=>p.FaceId==-101).All(p=>Mono(p.Color)),"Actor retained colour");
+            var tones=frame.Polygons.Where(p=>p.FaceId==-101).Select(p=>p.Color).ToArray();
+            Check(tones.Length>0&&tones.All(Mono),"Actor must stay monochrome when team outlines are disabled");
+            Check(tones.All(c=>c is DraftGeometry.Black or DraftGeometry.White or 0xbcbcbc),"Body hatching remained in an actor pose");
             if(enemy&&direction==0&&pose>=9)File.WriteAllText($"../../frame-draft-fall-{pose-9}.json",JsonSerializer.Serialize(frame));
         }
         var normal=new V(0,0,1);double[] u={1,0,0,0},v={0,1,0,0};
